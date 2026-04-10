@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>内容整理器</title>
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"
+      crossorigin="anonymous"
+    />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="header-inner">
+        <div class="brand">
+          <h1>内容整理器</h1>
+          <p class="tagline">上传 PDF，输出中文笔记与思维导图</p>
+        </div>
+        <span class="pill" id="apiStatus">检测服务中…</span>
+      </div>
+    </header>
+
+    <main class="main">
+      <section class="panel upload-panel" aria-labelledby="settings-title">
+        <h2 id="settings-title" class="sr-only">上传与模型设置</h2>
+
+        <div class="settings-block">
+          <label for="presetSelect">模型预设（国内常用兼容 OpenAI 接口）</label>
+          <select id="presetSelect" aria-describedby="presetHint">
+            <option value="custom">自定义</option>
+            <option value="deepseek">DeepSeek</option>
+            <option value="dashscope">阿里云通义（兼容模式）</option>
+            <option value="zhipu">智谱 GLM</option>
+            <option value="siliconflow">硅基流动</option>
+          </select>
+          <p id="presetHint" class="settings-hint">
+            选择预设会自动填入接口地址与模型名，仍须在下方填写 API Key。密钥仅保存在本机浏览器。
+          </p>
+        </div>
+
+        <div class="settings-block">
+          <label for="baseUrlInput">API Base URL</label>
+          <input
+            type="url"
+            id="baseUrlInput"
+            placeholder="https://api.example.com/v1"
+            autocomplete="off"
+          />
+        </div>
+        <div class="settings-block">
+          <label for="modelInput">模型名称</label>
+          <input type="text" id="modelInput" placeholder="如 deepseek-chat" autocomplete="off" />
+          <p class="settings-hint">
+            DeepSeek 一般为 <code>deepseek-chat</code> 或 <code>deepseek-reasoner</code>；勿填用户名或随意字符串。
+          </p>
+        </div>
+        <div class="settings-block">
+          <label for="apiKeyInput">API Key</label>
+          <input
+            type="text"
+            id="apiKeyInput"
+            class="api-key-input"
+            placeholder="粘贴完整 Key（仅发往本机服务）"
+            spellcheck="false"
+            autocomplete="off"
+          />
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn ghost sm" id="saveSettingsBtn">保存设置</button>
+        </div>
+
+        <div
+          class="dropzone"
+          id="dropzone"
+          tabindex="0"
+          role="button"
+          aria-label="点击或拖放 PDF 文件到此处"
+        >
+          <input type="file" id="fileInput" accept=".pdf,application/pdf" hidden />
+          <p class="dropzone-title">拖放 PDF 到此处，或 <strong>点击选择</strong></p>
+          <p class="dropzone-hint">文本型 PDF；扫描件需先 OCR。最大 32MB。</p>
+        </div>
+        <div class="file-row" id="fileRow" hidden>
+          <span class="file-name" id="fileName"></span>
+          <button type="button" class="btn ghost" id="clearBtn">清除</button>
+        </div>
+        <button type="button" class="btn primary" id="organizeBtn" disabled>开始整理</button>
+        <p class="hint" id="modeHint"></p>
+      </section>
+
+      <section class="panel result-panel" aria-labelledby="preview-title" aria-live="polite">
+        <div class="result-head">
+          <div class="result-title-wrap">
+            <h2 id="preview-title">内部预览</h2>
+            <p class="result-subtitle">以下为网页内实时渲染（Markdown / 公式 / 思维导图），非 PDF 原页</p>
+          </div>
+          <div class="result-actions">
+            <button type="button" class="btn ghost sm" id="fullscreenPreviewBtn" disabled title="全屏查看内部预览">
+              全屏预览
+            </button>
+            <button
+              type="button"
+              class="btn ghost sm"
+              id="copyBtn"
+              disabled
+              title="复制不含思维导图的 Markdown，导图请用「思维导图 PNG」单独下载"
+            >
+              复制 Markdown
+            </button>
+            <button
+              type="button"
+              class="btn ghost sm"
+              id="downloadMdBtn"
+              disabled
+              title="下载不含思维导图的 .md 文件，导图请用「思维导图 PNG」单独下载"
+            >
+              下载 Markdown
+            </button>
+            <div class="pdf-export-options" role="group" aria-label="PDF 导出范围">
+              <span class="pdf-export-label">PDF：</span>
+              <label class="pdf-export-opt"
+                ><input type="radio" name="pdfExportMode" value="full" checked /> 完整笔记（一至六，PDF 不含导图）</label
+              >
+              <label class="pdf-export-opt"
+                ><input type="radio" name="pdfExportMode" value="outline" /> 仅框架（一至三，PDF 不含导图）</label
+              >
+            </div>
+            <button type="button" class="btn ghost sm" id="downloadPdfBtn" disabled>下载 PDF</button>
+            <button type="button" class="btn ghost sm" id="downloadMindmapPngBtn" disabled>思维导图 PNG</button>
+          </div>
+        </div>
+        <div class="result-meta" id="resultMeta"></div>
+
+        <div id="exportRoot">
+          <div class="result-body prose" id="resultBody">
+            <p class="placeholder">上传 PDF 并填写 API 后点击「开始整理」。英文 PDF 将整理为中文笔记。</p>
+          </div>
+
+          <div class="mindmap-section" id="mindmapSection">
+            <h3>思维导图</h3>
+            <div id="mindmapWrap" class="mindmap-wrap">
+              <p class="placeholder">整理完成后在此显示 Mermaid 思维导图，可导出 PNG。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div
+      id="previewOverlay"
+      class="preview-overlay"
+      hidden
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="previewOverlayTitle"
+    >
+      <div class="preview-overlay-backdrop" id="previewOverlayBackdrop"></div>
+      <div class="preview-overlay-panel">
+        <div class="preview-overlay-toolbar">
+          <span id="previewOverlayTitle">内部预览 · 全屏</span>
+          <button type="button" class="btn ghost sm" id="closePreviewBtn">关闭 (Esc)</button>
+        </div>
+        <div class="preview-overlay-body prose" id="previewOverlayInner"></div>
+      </div>
+    </div>
+
+    <footer class="footer">
+      <p>
+        也可在服务器环境变量中配置 <code>OPENAI_API_KEY</code>；页面填写的 Key 会随请求提交并优先使用。公式使用
+        KaTeX 渲染；英文内容由模型译为中文。
+      </p>
+    </footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="/app.js?v=20260412-math-pair"></script>
+  </body>
+</html>
